@@ -50,12 +50,6 @@ Library: **LiquidCrystal I2C** by Frank de Brabander, from the Library Manager. 
 
 A timestamp with no text after it shows the ♪ break screen.
 
-## Example
-
-`examples/Twinkle_Twinkle/` contains a sketch generated from the built-in sample ("Twinkle Twinkle Little Star", which is public domain).
-
-> Song lyrics are usually copyrighted. Generate sketches for your own use, but only commit lyrics that are public domain or that you have the rights to.
-
 ## Troubleshooting
 
 - **The screen lights up but shows no text:** turn the contrast potentiometer on the backpack, then try I2C address `0x3F`.
