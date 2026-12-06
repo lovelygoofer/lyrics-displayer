@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LCD Lyrics Builder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=VT323&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a friendly workbench tool, hands-on, clear steps
+   IDEA: a breadboard kit — the LCD module itself sits on a PCB-green board
+   PICTURE: a big working LCD preview that plays the lyrics in sync
+   COLOUR and TYPE: PCB green field, LCD yellow-green, copper accent; Inter Tight + Inter, VT323 on the LCD
+   LAYOUT: LCD on top, then steps 1-4 in one column, code at the end */
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f1,#101512);--card:light-dark(#fff,#18201b);--ink:light-dark(#14201a,#e6eee8);--mute:light-dark(#5a6b61,#9fb0a5);--line:light-dark(#d9e0da,#2a352e);--pcb:#0f4d34;--pcb2:#0b3b28;--cu:#d98a3d;--lcd:#b8d43a;--lcdon:#1d2a06}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Inter Tight",Inter,sans-serif;line-height:1.1;text-wrap:balance;margin:0}
+.wrap{max-width:980px;margin:0 auto;padding:0 max(4vw,16px)}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:600}
+button.pri{background:var(--pcb);color:#fff;border-color:var(--pcb)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--cu);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero{background:radial-gradient(circle at 20% 10%,#16653f,var(--pcb) 45%,var(--pcb2));color:#fff;padding:clamp(24px,4vw,48px) 0 clamp(28px,4vw,52px)}
+.hero h1{font-size:clamp(30px,5vw,46px)}
+.hero p{color:#cfe5d7;max-width:62ch;margin:8px 0 22px}
+.board{background:#0a2f20;border-radius:16px;padding:clamp(14px,3vw,26px);box-shadow:inset 0 0 0 2px #1d6a48,0 18px 40px #0006;position:relative}
+.board::before,.board::after{content:"";position:absolute;top:10px;width:12px;height:12px;border-radius:50%;background:radial-gradient(#0a2f20 35%,var(--cu) 40%)}
+.board::before{left:10px}.board::after{right:10px}
+.pins{display:flex;gap:6px;justify-content:center;margin-bottom:12px}
+.pins i{width:9px;height:9px;border-radius:2px;background:var(--cu);opacity:.85}
+.bezel{background:#111;border-radius:8px;padding:clamp(8px,2vw,16px);overflow-x:auto}
+.lcd{display:grid;gap:3px;background:var(--lcd);padding:10px;border-radius:4px;box-shadow:inset 0 0 18px #6f8a12;width:max-content;margin:0 auto}
+.lcd span{width:clamp(14px,3.2vw,30px);height:clamp(22px,5vw,46px);background:#a9c432;display:grid;place-items:center;font-family:VT323,monospace;font-size:clamp(20px,4.6vw,42px);color:var(--lcdon);line-height:1}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}
+.ctl button{background:#ffffff14;color:#fff;border-color:#ffffff33}
+.ctl button.pri{background:var(--cu);border-color:var(--cu);color:#1b1205}
+.clock{font-family:VT323,monospace;font-size:26px;color:#e6f5c8;margin-left:auto}
+</style>
+<header class="hero">
+  <div class="wrap">
+    <h1>LCD Lyrics Builder</h1>
+    <p>Paste a song's timed lyrics, check them on the screen below, then copy the Arduino sketch. It works with 16×2 and 20×4 displays.</p>
+    <div class="board">
+      <div class="pins" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="bezel"><div class="lcd" id="lcd" aria-live="polite"></div></div>
+      <div class="ctl">
+        <button class="pri" id="playBtn">▶ Play preview</button>
+        <button id="stopBtn">■ Stop</button>
+        <span class="clock" id="clock">00:00.0</span>
+      </div>
+    </div>
+  </div>
+</header>
+
+<style>
+main{padding:28px 0 60px}
+.step{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:clamp(16px,3vw,26px);margin-bottom:18px}
+.step h2{font-size:22px;display:flex;gap:10px;align-items:center;margin-bottom:6px}
+.step h2 b{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--pcb);color:#fff;font-size:15px;flex:none}
+.hint{color:var(--mute);margin:0 0 14px;font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+label{display:block;font-weight:600;font-size:14px}
+label input,label select{display:block;width:100%;margin-top:5px;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg)}
+textarea{width:100%;min-height:220px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;line-height:1.5}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.chk{display:flex;gap:8px;align-items:center;font-weight:500}
+.chk input{width:20px;height:20px}
+.msg{font-size:14px;color:var(--mute)}
+.warn{color:#c2410c;font-weight:600}
+.tap{display:none;margin-top:14px;padding:16px;border-radius:12px;background:light-dark(#eef6e4,#1d2a1f);border:1px dashed var(--pcb)}
+.tap.on{display:block}
+.next{font-size:20px;font-weight:600;margin:6px 0 12px;min-height:1.5em}
+.bigtap{min-height:72px;width:100%;font-size:20px;background:var(--cu);border-color:var(--cu);color:#1b1205}
+.hidden{display:none}
+.codebox{position:relative;margin-top:12px;border-radius:12px;background:#0d1410;overflow:hidden;max-width:100%}
+.codebar{display:flex;align-items:center;gap:10px;padding:8px 10px 8px 16px;background:#16241b;color:#9fc4a8;font-size:13px}
+.codebar span{margin-right:auto;font-family:ui-monospace,Menlo,Consolas,monospace}
+.codebar button{min-height:36px;padding:0 14px;background:var(--cu);border-color:var(--cu);color:#1b1205;font-size:14px}
+pre{background:#0d1410;color:#d9f2c4;padding:16px;font-size:13px;line-height:1.5;max-height:520px;margin:0;overflow:auto;white-space:pre;max-width:100%}
+.step{overflow:hidden}
+details{margin-top:14px}summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+details ol{margin:6px 0;padding-left:22px}
+</style>
+<main class="wrap">
+
+  <section class="step">
+    <h2><b>1</b>Song</h2>
+    <p class="hint">Adding the audio file is optional. It lets the preview play the music, and you need it for tap-sync. The file stays in your browser.</p>
+    <div class="grid">
+      <label>Title<input id="title" value="Twinkle Twinkle"></label>
+      <label>Artist<input id="artist" value="Traditional"></label>
+      <label>Audio file (mp3, wav…)<input type="file" id="audioFile" accept="audio/*"></label>
+    </div>
+    <audio id="audio" class="hidden"></audio>
+  </section>
+
+  <section class="step">
+    <h2><b>2</b>Timed lyrics (LRC)</h2>
+    <p class="hint">Use one line per lyric, each starting with its time: <code>[01:23.45]lyric text</code>. Lines with no text become a ♪ break. Vietnamese accents are removed automatically, because the LCD can't show them.</p>
+    <textarea id="lrc" spellcheck="false"></textarea>
+    <p class="msg" style="margin:6px 0 0">The sample is "Twinkle Twinkle Little Star", which is public domain. Its timing is approximate.</p>
+    <div class="row">
+      <label style="flex:1 1 200px">Sync offset (ms) — positive shows lyrics later<input type="number" id="offset" value="0" step="50"></label>
+    </div>
+    <details>
+      <summary>No timestamps? Tap-sync your own</summary>
+      <p class="hint">Paste the plain lyrics, one line per row. Press Start, then tap the button (or the space bar) each time a new line begins.</p>
+      <textarea id="plain" style="min-height:140px" placeholder="First line of the song&#10;Second line&#10;…"></textarea>
+      <div class="row"><button class="pri" id="tapStart">Start tap-sync</button><span class="msg" id="tapSrc"></span></div>
+      <div class="tap" id="tapBox">
+        <div class="msg">Tap when this line starts:</div>
+        <div class="next" id="tapNext"></div>
+        <button class="bigtap" id="tapBtn">TAP (space)</button>
+        <div class="row"><button id="tapGap">♪ Insert music break</button><button id="tapUndo">Undo last tap</button><button id="tapCancel">Cancel</button><span class="clock" id="tapClock" style="color:var(--ink)">00:00.0</span></div>
+      </div>
+    </details>
+  </section>
+
+  <section class="step">
+    <h2><b>3</b>Your hardware</h2>
+    <div class="grid">
+      <label>Display size<select id="size"><option value="16x2">16 × 2</option><option value="20x4">20 × 4</option></select></label>
+      <label>Connection<select id="iface"><option value="i2c">I2C backpack (4 wires)</option><option value="par">Parallel (no backpack)</option></select></label>
+      <label id="addrL">I2C address<select id="addr"><option>0x27</option><option>0x3F</option></select></label>
+      <label id="pinsL" class="hidden">Pins RS, E, D4, D5, D6, D7<input id="pins" value="12,11,5,4,3,2"></label>
+      <label>Start / stop button pin<input type="number" id="btn" value="7" min="0" max="53"></label>
+      <label>Start mode<select id="start"><option value="btn">Wait for button press</option><option value="auto">Auto-start after 3 s</option></select></label>
+    </div>
+    <div class="row"><label class="chk"><input type="checkbox" id="center" checked>Center the text</label></div>
+  </section>
+
+  <section class="step">
+    <h2><b>4</b>Arduino sketch</h2>
+    <p class="msg" id="stats"></p>
+    <div class="row"><button class="pri" id="copyBtn">Copy code</button><span class="msg" id="copyMsg"></span></div>
+    <div class="codebox">
+      <div class="codebar"><span id="codeName">lyrics.ino</span><button id="copyBtn2">Copy</button></div>
+      <pre id="code"></pre>
+    </div>
+    <details>
+      <summary>How to use it</summary>
+      <ol>
+        <li>In the Arduino IDE, open Library Manager and install <b>LiquidCrystal I2C</b> by Frank de Brabander. Skip this if you use a parallel LCD.</li>
+        <li>Wire a push button between the button pin and GND. No resistor is needed, because the sketch uses the internal pull-up.</li>
+        <li>Paste the code into a new sketch and upload it.</li>
+        <li>Start the song on your phone or computer and press the button at the same moment.</li>
+        <li>If the lyrics run early or late, change the sync offset and upload again.</li>
+      </ol>
+      <p class="hint">If the screen lights up but stays blank, turn the blue contrast knob on the backpack. If that doesn't help, try address 0x3F.</p>
+    </details>
+  </section>
+</main>
+
+<script>
+{
+const SAMPLE=`[ti:Twinkle Twinkle Little Star]
+[ar:Traditional]
+[00:01.00]
+[00:04.00]Twinkle, twinkle, little star,
+[00:08.00]How I wonder what you are!
+[00:12.00]Up above the world so high,
+[00:16.00]Like a diamond in the sky.
+[00:20.00]Twinkle, twinkle, little star,
+[00:24.00]How I wonder what you are!
+[00:28.00]`;
+const $=id=>document.getElementById(id);
+const NOTE='\u0001';
+let frames=[],cols=16,rows=2,playing=false,raf=0,t0=0,audioURL=null;
+const audio=$('audio');
+
+function clean(s){
+  return s.replace(/đ/g,'d').replace(/Đ/g,'D').normalize('NFD').replace(/[̀-ͯ]/g,'')
+    .replace(/[‘’`´]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,'-').replace(/…/g,'...')
+    .replace(/\s+/g,' ').replace(/[^\x20-\x7E]/g,'?').trim();
+}
+function wrap(text,w){
+  const out=[];let cur='';
+  for(let word of text.split(' ')){
+    while(word.length>w){ if(cur){out.push(cur);cur='';} out.push(word.slice(0,w)); word=word.slice(w); }
+    if(!word) continue;
+    if(!cur) cur=word; else if((cur+' '+word).length<=w) cur+=' '+word; else {out.push(cur);cur=word;}
+  }
+  if(cur) out.push(cur);
+  return out;
+}
+function parseLRC(txt){
+  const meta={},list=[];
+  for(const line of txt.split(/\r?\n/)){
+    const m=line.match(/^\s*\[(ti|ar|al|by|offset):(.*)\]\s*$/i);
+    if(m){meta[m[1].toLowerCase()]=m[2].trim();continue;}
+    const tags=[...line.matchAll(/\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g)];
+    if(!tags.length) continue;
+    const text=line.replace(/\[[^\]]*\]/g,'').replace(/<\d+:\d+(?:\.\d+)?>/g,'');
+    for(const g of tags){
+      const frac=g[3]?parseInt(g[3].padEnd(3,'0').slice(0,3)):0;
+      list.push({t:parseInt(g[1])*60000+parseInt(g[2])*1000+frac,text:clean(text)});
+    }
+  }
+  list.sort((a,b)=>a.t-b.t);
+  return {meta,list};
+}
+function pad(s){
+  if(!$('center').checked) return s.padEnd(cols);
+  const l=Math.floor((cols-s.length)/2);return (' '.repeat(l)+s).padEnd(cols);
+}
+function makeFrame(lines){const r=[];for(let i=0;i<rows;i++) r.push(pad(lines[i]||''));return r.join('');}
+function build(list,meta){
+  const f=[];const title=clean($('title').value||meta.ti||'');const artist=clean($('artist').value||meta.ar||'');
+  if(!list.length||list[0].t>600) f.push({t:0,s:makeFrame(rows===2?[title.slice(0,cols),artist.slice(0,cols)]:['',title.slice(0,cols),artist.slice(0,cols)]),lab:'title'});
+  list.forEach((e,i)=>{
+    const next=i+1<list.length?list[i+1].t:e.t+4000;const dur=Math.max(next-e.t,300);
+    if(!e.text){f.push({t:e.t,s:makeFrame(rows===2?[NOTE]:['',NOTE]),lab:'♪'});return;}
+    const w=wrap(e.text,cols);const pages=[];for(let k=0;k<w.length;k+=rows) pages.push(w.slice(k,k+rows));
+    pages.forEach((p,k)=>f.push({t:Math.round(e.t+k*dur/pages.length),s:makeFrame(p),lab:e.text}));
+  });
+  return f;
+}
+function fmt(ms){ms=Math.max(0,ms);const m=Math.floor(ms/60000),s=(ms%60000)/1000;return String(m).padStart(2,'0')+':'+s.toFixed(1).padStart(4,'0');}
+function fmtLRC(ms){const m=Math.floor(ms/60000),s=(ms%60000)/1000;return '['+String(m).padStart(2,'0')+':'+s.toFixed(2).padStart(5,'0')+']';}
+function cEsc(s){return s.replace(/\\/g,'\\\\').replace(/"/g,'\\"').replace(/\?/g,'\\?').replace(/\u0001/g,'\\001');}
+function cmt(s){return s.replace(/\*\//g,'* /');}
+
+function drawLCD(s){
+  const el=$('lcd');el.style.gridTemplateColumns=`repeat(${cols},auto)`;
+  el.innerHTML=[...s].map(c=>`<span>${c===NOTE?'♪':c===' '?'&nbsp;':c.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</span>`).join('');
+}
+
+function gen(){
+  [cols,rows]=$('size').value.split('x').map(Number);
+  const {meta,list}=parseLRC($('lrc').value);
+  frames=build(list,meta);
+  const i2c=$('iface').value==='i2c';
+  $('addrL').classList.toggle('hidden',!i2c);$('pinsL').classList.toggle('hidden',i2c);
+  const off=(parseInt($('offset').value)||0)+(parseInt(meta.offset)||0)*-1;
+  const title=clean($('title').value||meta.ti||'My Song').slice(0,cols);
+  const btn=parseInt($('btn').value)||7;const auto=$('start').value==='auto';
+  const W=cols*rows;const N=frames.length;
+  const pins=$('pins').value.split(',').map(x=>parseInt(x)).filter(x=>!isNaN(x));
+  let c=`/*  LCD Lyrics: ${cmt(clean($('title').value)||'My Song')}${$('artist').value?' - '+cmt(clean($('artist').value)):''}
+    Made with LCD Lyrics Builder
+    Display: ${cols}x${rows} ${i2c?'(I2C, address '+$('addr').value+')':'(parallel)'}
+    Button: pin ${btn} -> push button -> GND
+    ${auto?'Starts by itself 3 s after power-up; press the button to stop or replay.':'Press the button at the same moment you start the song.'}
+*/
+`;
+  c+=i2c?`#include <Wire.h>\n#include <LiquidCrystal_I2C.h>   // "LiquidCrystal I2C" by Frank de Brabander\n`:`#include <LiquidCrystal.h>\n`;
+  c+=`
+const uint8_t LCD_COLS = ${cols};
+const uint8_t LCD_ROWS = ${rows};
+`;
+  c+=i2c?`LiquidCrystal_I2C lcd(${$('addr').value}, LCD_COLS, LCD_ROWS);\n`:`LiquidCrystal lcd(${(pins.length===6?pins:[12,11,5,4,3,2]).join(', ')});  // RS, E, D4, D5, D6, D7\n`;
+  c+=`
+const uint8_t  BUTTON_PIN     = ${btn};
+const int32_t  SYNC_OFFSET_MS = ${off};     // + shows lyrics later, - earlier
+const uint32_t END_HOLD_MS    = 4000;
+const char     SONG_TITLE[]   = "${cEsc(title)}";
+
+// ---- Lyrics: one screen per frame (${N} frames) ----
+const uint16_t FRAME_COUNT = ${N};
+const uint32_t frameTime[FRAME_COUNT] PROGMEM = {
+${frames.map(f=>f.t).reduce((a,v,i)=>{const r=Math.floor(i/8);(a[r]=a[r]||[]).push(v);return a;},[]).map(r=>'  '+r.join(', ')).join(',\n')}
+};
+const char frameText[FRAME_COUNT][LCD_COLS * LCD_ROWS + 1] PROGMEM = {
+${frames.map(f=>`  "${cEsc(f.s)}"`+`, // ${fmt(f.t)}`).join('\n')}
+};
+
+// Music note shown during instrumental breaks (custom character 1)
+byte noteChar[8] = {0b00010, 0b00011, 0b00010, 0b00010, 0b01110, 0b11110, 0b01100, 0b00000};
+
+uint32_t startMs = 0;
+int16_t  current = -1;
+bool     playing = false;
+
+void printCentered(uint8_t row, const char* s) {
+  uint8_t n = strlen(s);
+  if (n > LCD_COLS) n = LCD_COLS;
+  lcd.setCursor((LCD_COLS - n) / 2, row);
+  for (uint8_t i = 0; i < n; i++) lcd.write(s[i]);
+}
+
+void showMessage(const char* a, const char* b) {
+  lcd.clear();
+  printCentered(0, a);
+  printCentered(1, b);
+}
+
+void drawFrame(uint16_t i) {
+  char buf[LCD_COLS * LCD_ROWS + 1];
+  memcpy_P(buf, frameText[i], sizeof(buf));
+  for (uint8_t r = 0; r < LCD_ROWS; r++) {
+    lcd.setCursor(0, r);
+    for (uint8_t col = 0; col < LCD_COLS; col++) lcd.write(buf[r * LCD_COLS + col]);
+  }
+}
+
+bool buttonPressed() {
+  if (digitalRead(BUTTON_PIN) == LOW) {
+    delay(25);                                   // debounce
+    if (digitalRead(BUTTON_PIN) == LOW) {
+      while (digitalRead(BUTTON_PIN) == LOW) {}  // wait for release
+      return true;
+    }
+  }
+  return false;
+}
+
+void startSong() {
+  lcd.clear();
+  current = -1;
+  startMs = millis();
+  playing = true;
+}
+
+void setup() {
+${i2c?'  lcd.init();\n  lcd.backlight();':'  lcd.begin(LCD_COLS, LCD_ROWS);'}
+  lcd.createChar(1, noteChar);
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+${auto?'  showMessage(SONG_TITLE, "Starting...");\n  delay(3000);\n  startSong();':'  showMessage(SONG_TITLE, "Press to play");'}
+}
+
+void loop() {
+  if (!playing) {
+    if (buttonPressed()) startSong();
+    return;
+  }
+  if (buttonPressed()) {                         // press during the song = stop
+    playing = false;
+    showMessage("Stopped", "Press to replay");
+    return;
+  }
+
+  int32_t t = (int32_t)(millis() - startMs) - SYNC_OFFSET_MS;
+  int16_t next = current;
+  while (next + 1 < FRAME_COUNT && t >= (int32_t)pgm_read_dword(&frameTime[next + 1])) next++;
+  if (next != current) {
+    current = next;
+    drawFrame(current);
+  }
+
+  if (current == FRAME_COUNT - 1 &&
+      t >= (int32_t)pgm_read_dword(&frameTime[FRAME_COUNT - 1]) + (int32_t)END_HOLD_MS) {
+    playing = false;
+    showMessage("~ The End ~", "Press to replay");
+  }
+}
+`;
+  if(!N) c='// Add some timed lyrics in step 2 to generate the sketch.';
+  $('code').textContent=c;
+  $('codeName').textContent=(clean($('title').value).replace(/[^A-Za-z0-9]+/g,'_').replace(/^_|_$/g,'')||'lyrics')+'.ino';
+  const bytes=N*(W+1)+N*4+3500;
+  $('stats').innerHTML=N?`${list.length} lyric lines → ${N} screens. Estimated flash use is about ${(bytes/1024).toFixed(1)} KB. `+(bytes>30000?'<span class="warn">This is too big for an Uno or Nano (32 KB). Use a Mega or an ESP32, or switch to 16×2.</span>':'This fits on an Uno or Nano.'):'<span class="warn">No timed lines found. Check the [mm:ss.xx] format.</span>';
+  if(!playing) drawLCD(frames[0]?frames[0].s:makeFrame(['LCD Lyrics','ready']));
+  try{localStorage.setItem('lcdLyrics',JSON.stringify({lrc:$('lrc').value,title:$('title').value,artist:$('artist').value}));}catch(e){}
+}
+
+function offsetMs(){return parseInt($('offset').value)||0;}
+function now(){return audio.src?audio.currentTime*1000:performance.now()-t0;}
+function tick(){
+  const t=now()-offsetMs();$('clock').textContent=fmt(now());
+  let idx=-1;for(let i=0;i<frames.length;i++){if(t>=frames[i].t) idx=i;else break;}
+  if(idx>=0) drawLCD(frames[idx].s);
+  const end=frames.length?frames[frames.length-1].t+4000:0;
+  if(t>end||(audio.src&&audio.ended)){stop();drawLCD(makeFrame(['~ The End ~']));return;}
+  raf=requestAnimationFrame(tick);
+}
+function play(){
+  stop();gen();playing=true;
+  if(audio.src){audio.currentTime=0;audio.play().catch(()=>{});}else t0=performance.now();
+  drawLCD(makeFrame([]));raf=requestAnimationFrame(tick);
+}
+function stop(){playing=false;cancelAnimationFrame(raf);if(audio.src) audio.pause();}
+
+// ---- Tap-sync ----
+let tap=null,tapRaf=0;
+function tapNow(){return audio.src?audio.currentTime*1000:performance.now()-tap.t0;}
+function tapShow(){$('tapNext').textContent=tap.i<tap.lines.length?tap.lines[tap.i]:'Done!';}
+function tapLoop(){if(!tap)return;$('tapClock').textContent=fmt(tapNow());tapRaf=requestAnimationFrame(tapLoop);}
+function tapStart(){
+  const lines=$('plain').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  if(!lines.length){$('tapSrc').textContent='First, paste some lyrics above.';return;}
+  stop();tap={lines,i:0,out:[],t0:performance.now()};
+  if(audio.src){audio.currentTime=0;audio.play().catch(()=>{});$('tapSrc').textContent='Syncing to your audio file.';}
+  else $('tapSrc').textContent='No audio loaded: start the song elsewhere at the same moment.';
+  $('tapBox').classList.add('on');tapShow();tapLoop();$('tapBtn').focus();
+}
+function tapHit(){
+  if(!tap)return;
+  tap.out.push({t:tapNow(),text:tap.lines[tap.i]});tap.i++;tapShow();
+  if(tap.i>=tap.lines.length) tapFinish();
+}
+function tapFinish(){
+  const meta=`[ti:${$('title').value}]\n[ar:${$('artist').value}]\n`;
+  $('lrc').value=meta+tap.out.map(o=>fmtLRC(o.t)+o.text).join('\n')+'\n'+fmtLRC(tapNow()+4000);
+  tapCancel();gen();$('tapSrc').textContent='Done. Your timed lyrics are now in the box above.';
+}
+function tapCancel(){tap=null;cancelAnimationFrame(tapRaf);$('tapBox').classList.remove('on');if(audio.src) audio.pause();}
+
+$('tapStart').onclick=tapStart;
+$('tapBtn').onclick=tapHit;
+$('tapGap').onclick=()=>{if(tap) tap.out.push({t:tapNow(),text:''});};
+$('tapUndo').onclick=()=>{if(tap&&tap.out.length){const o=tap.out.pop();if(o.text) tap.i--;tapShow();}};
+$('tapCancel').onclick=tapCancel;
+document.addEventListener('keydown',e=>{if(tap&&e.code==='Space'&&e.target.tagName!=='TEXTAREA'&&e.target.tagName!=='INPUT'){e.preventDefault();if(!e.repeat) tapHit();}});
+
+$('audioFile').onchange=e=>{const f=e.target.files[0];if(!f)return;if(audioURL) URL.revokeObjectURL(audioURL);audioURL=URL.createObjectURL(f);audio.src=audioURL;
+  if(!$('title').value||$('title').value==='Twinkle Twinkle') $('title').value=f.name.replace(/\.[^.]+$/,'');gen();};
+$('playBtn').onclick=play;$('stopBtn').onclick=()=>{stop();gen();};
+function fallbackCopy(text){
+  const ta=document.createElement('textarea');ta.value=text;ta.setAttribute('readonly','');
+  ta.style.cssText='position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+  document.body.appendChild(ta);ta.select();let ok=false;
+  try{ok=document.execCommand('copy');}catch(e){}
+  ta.remove();return ok;
+}
+function selectCode(){const r=document.createRange();r.selectNodeContents($('code'));const s=getSelection();s.removeAllRanges();s.addRange(r);}
+function copyCode(btn){
+  const text=$('code').textContent;
+  const done=ok=>{
+    if(ok){btn.textContent='✓ Copied';$('copyMsg').textContent='Copied. Paste it into the Arduino IDE.';}
+    else{selectCode();btn.textContent='Selected';$('copyMsg').textContent='Your browser blocked copying, so the code is now selected. Press Ctrl+C (⌘C on a Mac).';}
+    setTimeout(()=>{btn.textContent=btn.id==='copyBtn'?'Copy code':'Copy';},2000);
+  };
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(()=>done(true),()=>done(fallbackCopy(text)));
+  }else done(fallbackCopy(text));
+}
+$('copyBtn').onclick=e=>copyCode(e.currentTarget);
+$('copyBtn2').onclick=e=>copyCode(e.currentTarget);
+['lrc','title','artist','offset','size','iface','addr','pins','btn','start','center'].forEach(id=>{$(id).addEventListener('input',gen);$(id).addEventListener('change',gen);});
+
+let saved=null;try{saved=JSON.parse(localStorage.getItem('lcdLyrics')||'null');}catch(e){}
+if(saved&&saved.lrc){$('lrc').value=saved.lrc;$('title').value=saved.title||'';$('artist').value=saved.artist||'';}else $('lrc').value=SAMPLE;
+gen();
+}
+</script>
+</body>
+</html>
